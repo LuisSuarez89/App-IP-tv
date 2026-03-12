@@ -1,0 +1,15 @@
+{
+  "sources": [
+    {
+      "id": "iptv_org_public",
+      "name": "IPTV Org",
+      "url": "https://iptv-org.github.io/iptv/index.m3u",
+      "enabled": true,
+      "description": "Fuente pública base. Se pueden agregar más fuentes aquí."
+    }
+  ],
+  "categoryVisibility": {
+    "hiddenCategories": [],
+    "hiddenSubcategories": []
+  }
+}
