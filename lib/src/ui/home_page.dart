@@ -4,7 +4,8 @@ import '../models/iptv_models.dart';
 import '../services/config_service.dart';
 import '../services/iptv_service.dart';
 import '../storage/favorites_storage.dart';
-import 'player_page.dart';
+import 'widgets/category_selector.dart';
+import 'widgets/channel_card.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -26,8 +27,11 @@ class _HomePageState extends State<HomePage> {
 
   List<IptvChannel> _channels = const [];
   Set<String> _favoriteIds = {};
-  Set<String> _hiddenCategories = {};
-  Set<String> _hiddenSubcategories = {};
+
+  Set<String> _configHiddenCategories = {};
+  Set<String> _configHiddenSubcategories = {};
+
+  String _selectedCategory = 'Favoritos';
 
   @override
   void initState() {
@@ -62,9 +66,16 @@ class _HomePageState extends State<HomePage> {
         _selectedSourceId = selected.id;
         _channels = channels;
         _favoriteIds = favorites;
-        _hiddenCategories = {...config.hiddenCategories};
-        _hiddenSubcategories = {...config.hiddenSubcategories};
+        _configHiddenCategories = {...config.hiddenCategories};
+        _configHiddenSubcategories = {...config.hiddenSubcategories};
         _loading = false;
+
+        if (_selectedCategory != 'Favoritos') {
+          final visibleCategories = _getAvailableCategories();
+          if (!visibleCategories.contains(_selectedCategory)) {
+            _selectedCategory = 'Favoritos';
+          }
+        }
       });
     } catch (e) {
       if (!mounted) {
@@ -95,36 +106,35 @@ class _HomePageState extends State<HomePage> {
     setState(() => _favoriteIds = updated);
   }
 
-  void _toggleCategoryVisibility(String category) {
-    setState(() {
-      if (_hiddenCategories.contains(category)) {
-        _hiddenCategories.remove(category);
-      } else {
-        _hiddenCategories.add(category);
+  List<IptvChannel> get _visibleChannels {
+    return _channels.where((channel) {
+      if (_configHiddenCategories.contains(channel.category) ||
+          _configHiddenSubcategories.contains(channel.subcategory)) {
+        return false;
       }
-    });
+      return true;
+    }).toList();
   }
 
-  void _toggleSubcategoryVisibility(String subcategory) {
-    setState(() {
-      if (_hiddenSubcategories.contains(subcategory)) {
-        _hiddenSubcategories.remove(subcategory);
-      } else {
-        _hiddenSubcategories.add(subcategory);
-      }
-    });
+  List<String> _getAvailableCategories() {
+    final categories = _visibleChannels.map((c) => c.category).toSet().toList()..sort();
+    return ['Favoritos', ...categories];
   }
 
-  List<IptvChannel> get _visibleChannels => _channels.where((channel) {
-        return !_hiddenCategories.contains(channel.category) &&
-            !_hiddenSubcategories.contains(channel.subcategory);
-      }).toList();
+  List<IptvChannel> get _displayedChannels {
+    if (_selectedCategory == 'Favoritos') {
+      return _visibleChannels.where((c) => _favoriteIds.contains(c.id)).toList();
+    }
+    return _visibleChannels.where((c) => c.category == _selectedCategory).toList();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Cliente IPTV'),
+        title: const Text('Cliente IPTV', style: TextStyle(fontWeight: FontWeight.bold)),
+        centerTitle: true,
+        elevation: 0,
         actions: [
           IconButton(
             onPressed: _load,
@@ -136,152 +146,116 @@ class _HomePageState extends State<HomePage> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? Center(child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(_error!, textAlign: TextAlign.center),
-                ))
-              : _buildContent(),
+              ? _buildErrorView()
+              : _buildContentView(),
     );
   }
 
-  Widget _buildContent() {
-    final categories = _channels.map((c) => c.category).toSet().toList()..sort();
-    final subcategories = _channels.map((c) => c.subcategory).toSet().toList()
-      ..sort();
-
-    final grouped = <String, Map<String, List<IptvChannel>>>{};
-    for (final channel in _visibleChannels) {
-      grouped.putIfAbsent(channel.category, () => {});
-      grouped[channel.category]!.putIfAbsent(channel.subcategory, () => []);
-      grouped[channel.category]![channel.subcategory]!.add(channel);
-    }
-
-    final favoriteChannels = _visibleChannels
-        .where((channel) => _favoriteIds.contains(channel.id))
-        .toList();
-
-    return ListView(
-      padding: const EdgeInsets.all(12),
-      children: [
-        DropdownButtonFormField<String>(
-          value: _selectedSourceId,
-          decoration: const InputDecoration(labelText: 'Fuente IPTV'),
-          items: _sources
-              .map((source) => DropdownMenuItem(
-                    value: source.id,
-                    child: Text(source.name),
-                  ))
-              .toList(),
-          onChanged: (value) {
-            if (value != null) {
-              _changeSource(value);
-            }
-          },
-        ),
-        const SizedBox(height: 16),
-        Text('Categorías (${categories.length})',
-            style: Theme.of(context).textTheme.titleMedium),
-        Wrap(
-          spacing: 8,
-          children: categories
-              .map(
-                (category) => FilterChip(
-                  selected: !_hiddenCategories.contains(category),
-                  label: Text(category),
-                  onSelected: (_) => _toggleCategoryVisibility(category),
-                ),
-              )
-              .toList(),
-        ),
-        const SizedBox(height: 12),
-        Text('Subcategorías (${subcategories.length})',
-            style: Theme.of(context).textTheme.titleMedium),
-        Wrap(
-          spacing: 8,
-          children: subcategories
-              .map(
-                (subcategory) => FilterChip(
-                  selected: !_hiddenSubcategories.contains(subcategory),
-                  label: Text(subcategory),
-                  onSelected: (_) => _toggleSubcategoryVisibility(subcategory),
-                ),
-              )
-              .toList(),
-        ),
-        const SizedBox(height: 16),
-        if (favoriteChannels.isNotEmpty) ...[
-          Text('Favoritos', style: Theme.of(context).textTheme.titleLarge),
-          ...favoriteChannels.map((channel) => _ChannelTile(
-                channel: channel,
-                isFavorite: true,
-                onFavoriteToggle: () => _toggleFavorite(channel),
-              )),
-          const Divider(height: 28),
-        ],
-        for (final categoryEntry in grouped.entries) ...[
-          Text(categoryEntry.key, style: Theme.of(context).textTheme.titleLarge),
-          for (final subEntry in categoryEntry.value.entries) ...[
-            Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 4),
-              child: Text(
-                '• ${subEntry.key}',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
+  Widget _buildErrorView() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.error_outline, size: 60, color: Colors.redAccent),
+            const SizedBox(height: 16),
+            Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium,
             ),
-            ...subEntry.value.map(
-              (channel) => _ChannelTile(
-                channel: channel,
-                isFavorite: _favoriteIds.contains(channel.id),
-                onFavoriteToggle: () => _toggleFavorite(channel),
-              ),
+            const SizedBox(height: 24),
+            ElevatedButton.icon(
+              onPressed: _load,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Reintentar'),
             ),
           ],
-          const SizedBox(height: 8),
-        ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildContentView() {
+    final categories = _getAvailableCategories();
+    final displayedChannels = _displayedChannels;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          child: DropdownButtonFormField<String>(
+            value: _selectedSourceId,
+            decoration: InputDecoration(
+              labelText: 'Fuente IPTV',
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            ),
+            items: _sources
+                .map((source) => DropdownMenuItem(
+                      value: source.id,
+                      child: Text(source.name),
+                    ))
+                .toList(),
+            onChanged: (value) {
+              if (value != null) {
+                _changeSource(value);
+              }
+            },
+          ),
+        ),
+        CategorySelector(
+          categories: categories,
+          selectedCategory: _selectedCategory,
+          onCategorySelected: (category) {
+            setState(() {
+              _selectedCategory = category;
+            });
+          },
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: displayedChannels.isEmpty
+              ? _buildEmptyState()
+              : ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  itemCount: displayedChannels.length,
+                  itemBuilder: (context, index) {
+                    final channel = displayedChannels[index];
+                    return ChannelCard(
+                      channel: channel,
+                      isFavorite: _favoriteIds.contains(channel.id),
+                      onFavoriteToggle: () => _toggleFavorite(channel),
+                    );
+                  },
+                ),
+        ),
       ],
     );
   }
-}
 
-class _ChannelTile extends StatelessWidget {
-  const _ChannelTile({
-    required this.channel,
-    required this.isFavorite,
-    required this.onFavoriteToggle,
-  });
-
-  final IptvChannel channel;
-  final bool isFavorite;
-  final VoidCallback onFavoriteToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: ListTile(
-        leading: channel.logoUrl?.isNotEmpty == true
-            ? ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: Image.network(
-                  channel.logoUrl!,
-                  width: 48,
-                  height: 48,
-                  errorBuilder: (_, __, ___) => const Icon(Icons.tv),
-                ),
-              )
-            : const Icon(Icons.tv),
-        title: Text(channel.name),
-        subtitle: Text(channel.streamUrl),
-        trailing: IconButton(
-          onPressed: onFavoriteToggle,
-          icon: Icon(isFavorite ? Icons.favorite : Icons.favorite_border),
-        ),
-        onTap: () {
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => PlayerPage(channel: channel),
-            ),
-          );
-        },
+  Widget _buildEmptyState() {
+    final isFavorites = _selectedCategory == 'Favoritos';
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            isFavorites ? Icons.favorite_border : Icons.tv_off,
+            size: 64,
+            color: Colors.grey[400],
+          ),
+          const SizedBox(height: 16),
+          Text(
+            isFavorites
+                ? 'No tienes canales favoritos aún'
+                : 'No hay canales en esta categoría',
+            style: TextStyle(fontSize: 16, color: Colors.grey[600]),
+            textAlign: TextAlign.center,
+          ),
+        ],
       ),
     );
   }
